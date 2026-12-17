@@ -1,0 +1,6 @@
+{
+  "name": "FolioKeep",
+  "description": "Offline-first notes and colored-section notebooks with master and custom lists, drag-and-drop, and Google Keep & Docs import/export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
