@@ -11,12 +11,14 @@ export function createSeedWorkspace(): WorkspaceState {
         name: 'Home',
         isExpanded: true,
         order: 0,
+        updatedAt: now,
       },
       {
         id: 'folder-work',
         name: 'Projects',
         isExpanded: true,
         order: 1,
+        updatedAt: now,
       },
     ],
     notebooks: [
@@ -57,6 +59,7 @@ export function createSeedWorkspace(): WorkspaceState {
         color: 'blue',
         order: 0,
         defaultCheckable: true,
+        updatedAt: now,
       },
       {
         id: 'sec-drinks',
@@ -65,6 +68,7 @@ export function createSeedWorkspace(): WorkspaceState {
         color: 'red',
         order: 1,
         defaultCheckable: true,
+        updatedAt: now,
       },
       {
         id: 'sec-accessories',
@@ -73,6 +77,7 @@ export function createSeedWorkspace(): WorkspaceState {
         color: 'red',
         order: 0,
         defaultCheckable: true,
+        updatedAt: now,
       },
       {
         id: 'sec-underwares',
@@ -81,6 +86,7 @@ export function createSeedWorkspace(): WorkspaceState {
         color: 'red',
         order: 1,
         defaultCheckable: true,
+        updatedAt: now,
       },
       {
         id: 'sec-trip-gear',
@@ -89,6 +95,7 @@ export function createSeedWorkspace(): WorkspaceState {
         color: 'teal',
         order: 0,
         defaultCheckable: true,
+        updatedAt: now,
       },
       {
         id: 'sec-trip-notes',
@@ -97,6 +104,7 @@ export function createSeedWorkspace(): WorkspaceState {
         color: 'amber',
         order: 1,
         defaultCheckable: false,
+        updatedAt: now,
       },
       {
         id: 'sec-books-queue',
@@ -105,6 +113,7 @@ export function createSeedWorkspace(): WorkspaceState {
         color: 'lavender',
         order: 0,
         defaultCheckable: true,
+        updatedAt: now,
       },
     ],
     items: [
@@ -240,8 +249,8 @@ export function createSeedWorkspace(): WorkspaceState {
         title: 'Wi-Fi & Building Access',
         color: 'sand',
         lines: [
-          { id: 'nl-1', text: 'Home Wi-Fi: StudioMesh_5G', hasCheckbox: false, checked: false, order: 0 },
-          { id: 'nl-2', text: 'Storage locker key in hallway drawer', hasCheckbox: false, checked: false, order: 1 },
+          { id: 'nl-1', text: 'Home Wi-Fi: StudioMesh_5G', hasCheckbox: false, checked: false, order: 0, updatedAt: now },
+          { id: 'nl-2', text: 'Storage locker key in hallway drawer', hasCheckbox: false, checked: false, order: 1, updatedAt: now },
         ],
         order: 0,
         updatedAt: now,
@@ -252,8 +261,8 @@ export function createSeedWorkspace(): WorkspaceState {
         title: 'Quick Errands',
         color: 'sage',
         lines: [
-          { id: 'nl-3', text: 'Pick up dry cleaning before 18:00', hasCheckbox: true, checked: true, order: 0 },
-          { id: 'nl-4', text: 'Water balcony plants', hasCheckbox: true, checked: false, order: 1 },
+          { id: 'nl-3', text: 'Pick up dry cleaning before 18:00', hasCheckbox: true, checked: true, order: 0, updatedAt: now },
+          { id: 'nl-4', text: 'Water balcony plants', hasCheckbox: true, checked: false, order: 1, updatedAt: now },
         ],
         order: 1,
         updatedAt: now,
@@ -269,6 +278,7 @@ export function createSeedWorkspace(): WorkspaceState {
         groupBySection: true,
         order: 0,
         createdAt: now,
+        updatedAt: now,
       },
       {
         id: 'cl-groceries',
@@ -279,6 +289,7 @@ export function createSeedWorkspace(): WorkspaceState {
         groupBySection: true,
         order: 1,
         createdAt: now,
+        updatedAt: now,
       },
     ],
   };

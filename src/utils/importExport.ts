@@ -732,6 +732,7 @@ export function makeNoteFromStandalone(
       hasCheckbox: item.hasCheckbox,
       checked: item.checked,
       order: lineIdx,
+      updatedAt: now,
     })),
     order: idx,
     updatedAt: now,

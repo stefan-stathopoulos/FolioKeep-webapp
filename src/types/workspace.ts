@@ -13,6 +13,7 @@ export interface Folder {
   name: string;
   isExpanded: boolean;
   order: number;
+  updatedAt: string;
 }
 
 export interface Notebook {
@@ -32,6 +33,7 @@ export interface Section {
   order: number;
   defaultCheckable: boolean;
   isCollapsed?: boolean;
+  updatedAt: string;
 }
 
 export interface SectionItem {
@@ -50,6 +52,7 @@ export interface NoteLine {
   hasCheckbox: boolean;
   checked: boolean;
   order: number;
+  updatedAt: string;
 }
 
 export interface StandaloneNote {
@@ -71,6 +74,7 @@ export interface CustomList {
   groupBySection: boolean;
   order: number;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface WorkspaceState {

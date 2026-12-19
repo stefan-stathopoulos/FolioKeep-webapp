@@ -248,6 +248,7 @@ export default function App() {
 
   const handleCreateFolder = (name: string) => {
     const newId = uid('folder');
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
@@ -258,6 +259,7 @@ export default function App() {
             name,
             isExpanded: true,
             order: prev.folders.length,
+            updatedAt: now,
           },
         ],
       }),
@@ -267,13 +269,16 @@ export default function App() {
   };
 
   const handleRenameFolder = (folderId: string, name: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => {
         const existing = prev.folders.find((f) => f.id === folderId);
         if (!existing || existing.name === name) return prev;
         return {
           ...prev,
-          folders: prev.folders.map((f) => (f.id === folderId ? { ...f, name } : f)),
+          folders: prev.folders.map((f) =>
+            f.id === folderId ? { ...f, name, updatedAt: now } : f
+          ),
         };
       },
       { label: `Rename folder to "${name}"` }
@@ -281,18 +286,26 @@ export default function App() {
   };
 
   const handleDeleteFolder = (folderId: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
         folders: prev.folders.filter((f) => f.id !== folderId),
         notebooks: prev.notebooks.map((nb) =>
-          nb.folderId === folderId ? { ...nb, folderId: null } : nb
+          nb.folderId === folderId ? { ...nb, folderId: null, updatedAt: now } : nb
         ),
-        notes: prev.notes.map((n) => (n.folderId === folderId ? { ...n, folderId: null } : n)),
-        customLists: prev.customLists.map((cl) => ({
-          ...cl,
-          folderIds: cl.folderIds.filter((id) => id !== folderId),
-        })),
+        notes: prev.notes.map((n) =>
+          n.folderId === folderId ? { ...n, folderId: null, updatedAt: now } : n
+        ),
+        customLists: prev.customLists.map((cl) =>
+          cl.folderIds.includes(folderId)
+            ? {
+                ...cl,
+                folderIds: cl.folderIds.filter((id) => id !== folderId),
+                updatedAt: now,
+              }
+            : cl
+        ),
       }),
       { label: 'Delete folder' }
     );
@@ -329,6 +342,7 @@ export default function App() {
             color: 'blue',
             order: 0,
             defaultCheckable: true,
+            updatedAt: now,
           },
         ],
       }),
@@ -355,11 +369,12 @@ export default function App() {
   };
 
   const handleMoveNotebookToFolder = (notebookId: string, folderId: string | null) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
         notebooks: prev.notebooks.map((nb) =>
-          nb.id === notebookId ? { ...nb, folderId } : nb
+          nb.id === notebookId ? { ...nb, folderId, updatedAt: now } : nb
         ),
       }),
       { label: 'Move notebook' }
@@ -367,6 +382,7 @@ export default function App() {
   };
 
   const handleDeleteNotebook = (notebookId: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => {
         const removedSectionIds = new Set(
@@ -377,10 +393,15 @@ export default function App() {
           notebooks: prev.notebooks.filter((n) => n.id !== notebookId),
           sections: prev.sections.filter((s) => s.notebookId !== notebookId),
           items: prev.items.filter((i) => !removedSectionIds.has(i.sectionId)),
-          customLists: prev.customLists.map((cl) => ({
-            ...cl,
-            notebookIds: cl.notebookIds.filter((id) => id !== notebookId),
-          })),
+          customLists: prev.customLists.map((cl) =>
+            cl.notebookIds.includes(notebookId)
+              ? {
+                  ...cl,
+                  notebookIds: cl.notebookIds.filter((id) => id !== notebookId),
+                  updatedAt: now,
+                }
+              : cl
+          ),
         };
       },
       { label: 'Delete notebook' }
@@ -391,6 +412,7 @@ export default function App() {
 
   // Section CRUD & Reordering
   const handleAddSection = (notebookId: string, title: string, color: SectionColor) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
@@ -403,6 +425,7 @@ export default function App() {
             color,
             order: prev.sections.filter((s) => s.notebookId === notebookId).length,
             defaultCheckable: true,
+            updatedAt: now,
           },
         ],
       }),
@@ -416,10 +439,15 @@ export default function App() {
   ) => {
     const isOnlyCollapseToggle =
       Object.keys(patch).length === 1 && patch.isCollapsed !== undefined;
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
-        sections: prev.sections.map((s) => (s.id === sectionId ? { ...s, ...patch } : s)),
+        sections: prev.sections.map((s) =>
+          s.id === sectionId
+            ? { ...s, ...patch, ...(isOnlyCollapseToggle ? {} : { updatedAt: now }) }
+            : s
+        ),
       }),
       {
         label: patch.title ? `Rename section` : 'Update section',
@@ -457,6 +485,7 @@ export default function App() {
     draggedSectionId: string,
     targetSectionId: string
   ) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => {
         const nbSections = prev.sections
@@ -473,9 +502,11 @@ export default function App() {
         const orderMap = new Map(reordered.map((s, i) => [s.id, i]));
         return {
           ...prev,
-          sections: prev.sections.map((s) =>
-            orderMap.has(s.id) ? { ...s, order: orderMap.get(s.id)! } : s
-          ),
+          sections: prev.sections.map((s) => {
+            const nextOrder = orderMap.get(s.id);
+            if (nextOrder === undefined) return s;
+            return nextOrder !== s.order ? { ...s, order: nextOrder, updatedAt: now } : s;
+          }),
         };
       },
       { label: 'Reorder sections' }
@@ -549,7 +580,9 @@ export default function App() {
           if (!lineSet) return n;
           return {
             ...n,
-            lines: n.lines.map((l) => (lineSet.has(l.id) ? { ...l, checked: false } : l)),
+            lines: n.lines.map((l) =>
+              lineSet.has(l.id) ? { ...l, checked: false, updatedAt: now } : l
+            ),
             updatedAt: now,
           };
         }),
@@ -579,7 +612,9 @@ export default function App() {
       (prev) => ({
         ...prev,
         items: prev.items.map((i) =>
-          i.sectionId === sectionId && i.hasCheckbox ? { ...i, checked: true, updatedAt: now } : i
+          i.sectionId === sectionId && i.hasCheckbox && !i.checked
+            ? { ...i, checked: true, updatedAt: now }
+            : i
         ),
       }),
       { label: 'Select all in section' }
@@ -692,6 +727,7 @@ export default function App() {
   };
 
   const handleMoveItem = (itemId: string, targetSectionId: string, targetItemId?: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => {
         const dragged = prev.items.find((i) => i.id === itemId);
@@ -702,7 +738,7 @@ export default function App() {
           .filter((i) => i.sectionId === targetSectionId)
           .sort((a, b) => a.order - b.order);
 
-        const updatedDragged = { ...dragged, sectionId: targetSectionId };
+        const updatedDragged = { ...dragged, sectionId: targetSectionId, updatedAt: now };
         if (targetItemId) {
           const targetIdx = targetItems.findIndex((i) => i.id === targetItemId);
           if (targetIdx >= 0) {
@@ -715,9 +751,11 @@ export default function App() {
         }
 
         const orderMap = new Map(targetItems.map((it, idx) => [it.id, idx]));
-        const nextItems = withoutDragged.map((it) =>
-          orderMap.has(it.id) ? { ...it, order: orderMap.get(it.id)! } : it
-        );
+        const nextItems = withoutDragged.map((it) => {
+          const nextOrder = orderMap.get(it.id);
+          if (nextOrder === undefined) return it;
+          return nextOrder !== it.order ? { ...it, order: nextOrder, updatedAt: now } : it;
+        });
         nextItems.push({ ...updatedDragged, order: orderMap.get(updatedDragged.id)! });
 
         return {
@@ -730,6 +768,7 @@ export default function App() {
   };
 
   const handleShiftItemOrder = (sectionId: string, itemId: string, direction: 'up' | 'down') => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => {
         const secItems = prev.items
@@ -745,9 +784,11 @@ export default function App() {
 
         return {
           ...prev,
-          items: prev.items.map((it) =>
-            orderMap.has(it.id) ? { ...it, order: orderMap.get(it.id)! } : it
-          ),
+          items: prev.items.map((it) => {
+            const nextOrder = orderMap.get(it.id);
+            if (nextOrder === undefined) return it;
+            return nextOrder !== it.order ? { ...it, order: nextOrder, updatedAt: now } : it;
+          }),
         };
       },
       { label: 'Reorder item' }
@@ -800,14 +841,20 @@ export default function App() {
   };
 
   const handleDeleteNote = (noteId: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
         notes: prev.notes.filter((n) => n.id !== noteId),
-        customLists: prev.customLists.map((cl) => ({
-          ...cl,
-          noteIds: cl.noteIds.filter((id) => id !== noteId),
-        })),
+        customLists: prev.customLists.map((cl) =>
+          cl.noteIds.includes(noteId)
+            ? {
+                ...cl,
+                noteIds: cl.noteIds.filter((id) => id !== noteId),
+                updatedAt: now,
+              }
+            : cl
+        ),
       }),
       { label: 'Delete note' }
     );
@@ -832,6 +879,7 @@ export default function App() {
                     hasCheckbox,
                     checked: false,
                     order: n.lines.length,
+                    updatedAt: now,
                   },
                 ],
               }
@@ -843,6 +891,7 @@ export default function App() {
   };
 
   const handleToggleNoteLineChecked = (noteId: string, lineId: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
@@ -850,7 +899,10 @@ export default function App() {
           n.id === noteId
             ? {
                 ...n,
-                lines: n.lines.map((l) => (l.id === lineId ? { ...l, checked: !l.checked } : l)),
+                updatedAt: now,
+                lines: n.lines.map((l) =>
+                  l.id === lineId ? { ...l, checked: !l.checked, updatedAt: now } : l
+                ),
               }
             : n
         ),
@@ -872,7 +924,9 @@ export default function App() {
             ? {
                 ...n,
                 updatedAt: now,
-                lines: n.lines.map((l) => (l.id === lineId ? { ...l, text } : l)),
+                lines: n.lines.map((l) =>
+                  l.id === lineId ? { ...l, text, updatedAt: now } : l
+                ),
               }
             : n
         ),
@@ -883,6 +937,7 @@ export default function App() {
   };
 
   const handleToggleNoteLineCheckbox = (noteId: string, lineId: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
@@ -890,12 +945,14 @@ export default function App() {
           n.id === noteId
             ? {
                 ...n,
+                updatedAt: now,
                 lines: n.lines.map((l) =>
                   l.id === lineId
                     ? {
                         ...l,
                         hasCheckbox: !l.hasCheckbox,
                         checked: !l.hasCheckbox ? l.checked : false,
+                        updatedAt: now,
                       }
                     : l
                 ),
@@ -908,11 +965,14 @@ export default function App() {
   };
 
   const handleDeleteNoteLine = (noteId: string, lineId: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
         notes: prev.notes.map((n) =>
-          n.id === noteId ? { ...n, lines: n.lines.filter((l) => l.id !== lineId) } : n
+          n.id === noteId
+            ? { ...n, updatedAt: now, lines: n.lines.filter((l) => l.id !== lineId) }
+            : n
         ),
       }),
       { label: 'Delete note line' }
@@ -921,6 +981,7 @@ export default function App() {
   };
 
   const handleReorderNoteLine = (noteId: string, draggedLineId: string, targetLineId: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => ({
         ...prev,
@@ -934,7 +995,10 @@ export default function App() {
           sorted.splice(toIdx, 0, moved);
           return {
             ...n,
-            lines: sorted.map((l, idx) => ({ ...l, order: idx })),
+            updatedAt: now,
+            lines: sorted.map((l, idx) =>
+              idx !== l.order ? { ...l, order: idx, updatedAt: now } : l
+            ),
           };
         }),
       }),
@@ -943,6 +1007,7 @@ export default function App() {
   };
 
   const handleReorderNoteCard = (draggedNoteId: string, targetNoteId: string) => {
+    const now = new Date().toISOString();
     commitWorkspace(
       (prev) => {
         const sorted = [...prev.notes].sort((a, b) => a.order - b.order);
@@ -953,7 +1018,9 @@ export default function App() {
         sorted.splice(toIdx, 0, moved);
         return {
           ...prev,
-          notes: sorted.map((n, idx) => ({ ...n, order: idx })),
+          notes: sorted.map((n, idx) =>
+            idx !== n.order ? { ...n, order: idx, updatedAt: now } : n
+          ),
         };
       },
       { label: 'Reorder notes' }
@@ -969,6 +1036,7 @@ export default function App() {
     noteIds: string[];
     groupBySection: boolean;
   }) => {
+    const now = new Date().toISOString();
     if (payload.id) {
       commitWorkspace(
         (prev) => ({
@@ -982,6 +1050,7 @@ export default function App() {
                   notebookIds: payload.notebookIds,
                   noteIds: payload.noteIds,
                   groupBySection: payload.groupBySection,
+                  updatedAt: now,
                 }
               : cl
           ),
@@ -1005,7 +1074,8 @@ export default function App() {
               noteIds: payload.noteIds,
               groupBySection: payload.groupBySection,
               order: prev.customLists.length,
-              createdAt: new Date().toISOString(),
+              createdAt: now,
+              updatedAt: now,
             },
           ],
         }),
@@ -1076,6 +1146,7 @@ export default function App() {
               color: sec.color,
               order: existingSectionCount + sIdx,
               defaultCheckable: true,
+              updatedAt: now,
             });
             sec.items.forEach((it, iIdx) => {
               newItems.push({
@@ -1117,6 +1188,7 @@ export default function App() {
         color: sec.color,
         order: sIdx,
         defaultCheckable: true,
+        updatedAt: now,
       });
       sec.items.forEach((it, iIdx) => {
         newItems.push({

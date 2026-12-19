@@ -26,14 +26,36 @@ export function loadWorkspace(): WorkspaceState {
       saveWorkspace(seeded);
       return seeded;
     }
+    const epoch = new Date(0).toISOString();
     return {
       version: parsed.version ?? 1,
-      folders: Array.isArray(parsed.folders) ? parsed.folders : [],
-      notebooks: Array.isArray(parsed.notebooks) ? parsed.notebooks : [],
-      sections: Array.isArray(parsed.sections) ? parsed.sections : [],
-      items: Array.isArray(parsed.items) ? parsed.items : [],
-      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-      customLists: Array.isArray(parsed.customLists) ? parsed.customLists : [],
+      folders: Array.isArray(parsed.folders)
+        ? parsed.folders.map((f) => ({ ...f, updatedAt: f.updatedAt || epoch }))
+        : [],
+      notebooks: Array.isArray(parsed.notebooks)
+        ? parsed.notebooks.map((nb) => ({ ...nb, updatedAt: nb.updatedAt || epoch }))
+        : [],
+      sections: Array.isArray(parsed.sections)
+        ? parsed.sections.map((s) => ({ ...s, updatedAt: s.updatedAt || epoch }))
+        : [],
+      items: Array.isArray(parsed.items)
+        ? parsed.items.map((it) => ({ ...it, updatedAt: it.updatedAt || epoch }))
+        : [],
+      notes: Array.isArray(parsed.notes)
+        ? parsed.notes.map((n) => {
+            const noteUpdatedAt = n.updatedAt || epoch;
+            return {
+              ...n,
+              updatedAt: noteUpdatedAt,
+              lines: Array.isArray(n.lines)
+                ? n.lines.map((l) => ({ ...l, updatedAt: l.updatedAt || noteUpdatedAt }))
+                : [],
+            };
+          })
+        : [],
+      customLists: Array.isArray(parsed.customLists)
+        ? parsed.customLists.map((cl) => ({ ...cl, updatedAt: cl.updatedAt || cl.createdAt || epoch }))
+        : [],
     };
   } catch {
     return createSeedWorkspace();

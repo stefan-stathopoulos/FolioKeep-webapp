@@ -69,6 +69,7 @@ export const CustomListModal: React.FC<CustomListModalProps> = ({
       groupBySection,
       order: 0,
       createdAt: '',
+      updatedAt: '',
     };
     return resolveListItems(workspace, temp);
   }, [workspace, name, folderIds, notebookIds, noteIds, groupBySection]);

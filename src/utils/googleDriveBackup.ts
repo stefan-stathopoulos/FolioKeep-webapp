@@ -285,8 +285,13 @@ function pickNewer<T extends { updatedAt?: string }>(localItem: T, remoteItem: T
 }
 
 export function mergeWorkspaces(local: WorkspaceState, remote: WorkspaceState): WorkspaceState {
+  const epoch = new Date(0).toISOString();
+
   const folderMap = new Map(remote.folders.map((f) => [f.id, f]));
-  for (const f of local.folders) folderMap.set(f.id, f);
+  for (const f of local.folders) {
+    const existing = folderMap.get(f.id);
+    folderMap.set(f.id, existing ? pickNewer(f, existing) : f);
+  }
 
   const notebookMap = new Map(remote.notebooks.map((n) => [n.id, n]));
   for (const n of local.notebooks) {
@@ -299,9 +304,9 @@ export function mergeWorkspaces(local: WorkspaceState, remote: WorkspaceState): 
     remote.sections.filter((s) => validNotebookIds.has(s.notebookId)).map((s) => [s.id, s])
   );
   for (const s of local.sections) {
-    if (validNotebookIds.has(s.notebookId)) {
-      sectionMap.set(s.id, s);
-    }
+    if (!validNotebookIds.has(s.notebookId)) continue;
+    const existing = sectionMap.get(s.id);
+    sectionMap.set(s.id, existing ? pickNewer(s, existing) : s);
   }
 
   const validSectionIds = new Set(sectionMap.keys());
@@ -322,8 +327,17 @@ export function mergeWorkspaces(local: WorkspaceState, remote: WorkspaceState): 
     } else {
       const winner = pickNewer(note, existing);
       const other = winner === note ? existing : note;
-      const lineMap = new Map(other.lines.map((l) => [l.id, l]));
-      for (const l of winner.lines) lineMap.set(l.id, l);
+      const lineMap = new Map(
+        other.lines.map((l) => [l.id, { ...l, updatedAt: l.updatedAt || other.updatedAt || epoch }])
+      );
+      for (const l of winner.lines) {
+        const normalizedLocalLine = { ...l, updatedAt: l.updatedAt || winner.updatedAt || epoch };
+        const existingLine = lineMap.get(l.id);
+        lineMap.set(
+          l.id,
+          existingLine ? pickNewer(normalizedLocalLine, existingLine) : normalizedLocalLine
+        );
+      }
       noteMap.set(note.id, {
         ...winner,
         lines: Array.from(lineMap.values()).sort((a, b) => a.order - b.order),
@@ -332,15 +346,34 @@ export function mergeWorkspaces(local: WorkspaceState, remote: WorkspaceState): 
   }
 
   const customListMap = new Map(remote.customLists.map((cl) => [cl.id, cl]));
-  for (const cl of local.customLists) customListMap.set(cl.id, cl);
+  for (const cl of local.customLists) {
+    const existing = customListMap.get(cl.id);
+    customListMap.set(cl.id, existing ? pickNewer(cl, existing) : cl);
+  }
 
   return {
     version: Math.max(local.version ?? 1, remote.version ?? 1),
-    folders: Array.from(folderMap.values()).sort((a, b) => a.order - b.order),
-    notebooks: Array.from(notebookMap.values()).sort((a, b) => a.order - b.order),
-    sections: Array.from(sectionMap.values()).sort((a, b) => a.order - b.order),
-    items: Array.from(itemMap.values()).sort((a, b) => a.order - b.order),
-    notes: Array.from(noteMap.values()).sort((a, b) => a.order - b.order),
-    customLists: Array.from(customListMap.values()).sort((a, b) => a.order - b.order),
+    folders: Array.from(folderMap.values())
+      .map((f) => ({ ...f, updatedAt: f.updatedAt || epoch }))
+      .sort((a, b) => a.order - b.order),
+    notebooks: Array.from(notebookMap.values())
+      .map((nb) => ({ ...nb, updatedAt: nb.updatedAt || epoch }))
+      .sort((a, b) => a.order - b.order),
+    sections: Array.from(sectionMap.values())
+      .map((s) => ({ ...s, updatedAt: s.updatedAt || epoch }))
+      .sort((a, b) => a.order - b.order),
+    items: Array.from(itemMap.values())
+      .map((it) => ({ ...it, updatedAt: it.updatedAt || epoch }))
+      .sort((a, b) => a.order - b.order),
+    notes: Array.from(noteMap.values())
+      .map((n) => ({
+        ...n,
+        updatedAt: n.updatedAt || epoch,
+        lines: n.lines.map((l) => ({ ...l, updatedAt: l.updatedAt || n.updatedAt || epoch })),
+      }))
+      .sort((a, b) => a.order - b.order),
+    customLists: Array.from(customListMap.values())
+      .map((cl) => ({ ...cl, updatedAt: cl.updatedAt || cl.createdAt || epoch }))
+      .sort((a, b) => a.order - b.order),
   };
 }
