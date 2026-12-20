@@ -5,6 +5,8 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
+  Loader2,
   RotateCcw,
   Upload,
   X,
@@ -30,6 +32,13 @@ import {
   parseExcelFile,
   parseWordFile,
 } from '../utils/officeImportExport';
+import {
+  downloadDriveFileForImport,
+  DriveAuthError,
+  getCachedDriveToken,
+  googleSignInForDrive,
+} from '../utils/googleDriveBackup';
+import { openGoogleDrivePicker } from '../utils/googlePicker';
 import { GoogleDriveBackupCard } from './GoogleDriveBackupCard';
 
 interface ImportExportModalProps {
@@ -104,6 +113,9 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   const [uploadedFileBundle, setUploadedFileBundle] = useState<ParsedImportBundle | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [isParsingFile, setIsParsingFile] = useState(false);
+  const [isPickingDrive, setIsPickingDrive] = useState(false);
+  const [isDownloadingDrive, setIsDownloadingDrive] = useState(false);
+  const [driveFileLabel, setDriveFileLabel] = useState<string | null>(null);
 
   const [defaultCheckable, setDefaultCheckable] = useState(true);
   const [destMode, setDestMode] = useState<'new-notebook' | 'existing-notebook' | 'quick-notes'>(
@@ -131,6 +143,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     setBackupFeedback(null);
     setCopiedType(null);
     setImportError(null);
+    setDriveFileLabel(null);
 
     if (initialExportScope) {
       if (initialExportScope.kind === 'master-list') setExportKey('master-list');
@@ -335,6 +348,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     if (!file) return;
 
     setImportError(null);
+    setDriveFileLabel(null);
     const nameLower = file.name.toLowerCase();
     const baseName = file.name.replace(/\.(json|html|htm|docx|doc|xlsx|xls|csv|txt|md)$/i, '');
     setCustomTitle(baseName);
@@ -394,7 +408,66 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     setUploadedFileBundle(null);
     setCustomTitle('');
     setImportError(null);
+    setDriveFileLabel(null);
     onClose();
+  };
+
+  const handleBrowseGoogleDrive = async () => {
+    if (isPickingDrive || isDownloadingDrive) return;
+    setImportError(null);
+
+    let accessToken = getCachedDriveToken();
+    try {
+      if (!accessToken) {
+        const signInResult = await googleSignInForDrive();
+        accessToken = signInResult.accessToken;
+      }
+
+      setIsPickingDrive(true);
+      const picked = await openGoogleDrivePicker(accessToken);
+      setIsPickingDrive(false);
+
+      if (!picked) return;
+
+      setIsDownloadingDrive(true);
+      const result = await downloadDriveFileForImport(
+        accessToken,
+        picked.id,
+        picked.mimeType,
+        picked.name
+      );
+
+      setCustomTitle(result.title);
+      setImportSource(result.source);
+      setDriveFileLabel(picked.name);
+
+      if (result.kind === 'file') {
+        setRawImport('');
+        setUploadedFile(result.file);
+      } else {
+        setUploadedFile(null);
+        setUploadedFileBundle(null);
+        setRawImport(result.text);
+      }
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      if (err instanceof DriveAuthError) {
+        setImportError(err.message);
+      } else if (err instanceof Error) {
+        setImportError(err.message);
+      } else {
+        setImportError('Could not import file from Google Drive. Please try again.');
+      }
+    } finally {
+      setIsPickingDrive(false);
+      setIsDownloadingDrive(false);
+    }
   };
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -468,7 +541,12 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   const slug = toSafeSlug(exportModel.title);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        isPickingDrive ? 'pointer-events-none opacity-0' : ''
+      }`}
+      aria-hidden={isPickingDrive}
+    >
       <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]" onClick={onClose} />
       <div
         role="dialog"
@@ -596,22 +674,44 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Upload File (.docx, .xlsx, .csv, .json, .html)</span>
-                    <input
-                      type="file"
-                      accept=".json,.html,.htm,.doc,.docx,.xlsx,.xls,.csv,.txt,.md"
-                      onChange={handleImportFile}
-                      className="hidden"
-                    />
-                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload File (.docx, .xlsx, .csv, .json, .html)</span>
+                      <input
+                        type="file"
+                        accept=".json,.html,.htm,.doc,.docx,.xlsx,.xls,.csv,.txt,.md"
+                        onChange={handleImportFile}
+                        className="hidden"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleBrowseGoogleDrive}
+                      disabled={isPickingDrive || isDownloadingDrive}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 text-xs font-medium text-sky-700 dark:text-sky-300 hover:bg-sky-100/80 dark:hover:bg-sky-900/50 transition-colors disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {isPickingDrive || isDownloadingDrive ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FolderOpen className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isDownloadingDrive
+                          ? 'Loading from Drive...'
+                          : isPickingDrive
+                            ? 'Opening Drive...'
+                            : 'Browse Google Drive'}
+                      </span>
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
                       setUploadedFile(null);
                       setUploadedFileBundle(null);
                       setImportError(null);
+                      setDriveFileLabel(null);
                       if (importSource === 'keep') {
                         setRawImport(SAMPLE_KEEP_INPUT);
                         setCustomTitle('Keep Import Sample');
@@ -656,6 +756,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                         setUploadedFile(null);
                         setUploadedFileBundle(null);
                         setImportError(null);
+                        setDriveFileLabel(null);
                       }}
                       className="h-7 px-2.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
                     >
@@ -663,22 +764,42 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <textarea
-                    rows={5}
-                    value={rawImport}
-                    onChange={(e) => setRawImport(e.target.value)}
-                    onPaste={handlePasteArea}
-                    placeholder={
-                      importSource === 'keep'
-                        ? 'Paste Google Keep Takeout JSON or checklist text (## Section, [x] checked, [ ] unchecked)...'
-                        : importSource === 'excel'
-                          ? 'Upload an .xlsx / .xls / .csv spreadsheet above, or paste Excel rows directly here...'
-                          : importSource === 'word'
-                            ? 'Upload a Word .docx / .doc file above, or paste formatted Word content directly here...'
-                            : 'Paste directly from Google Docs or drop exported HTML/text here...'
-                    }
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  />
+                  <div className="space-y-2">
+                    {driveFileLabel && (
+                      <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/40 text-xs text-sky-800 dark:text-sky-200">
+                        <span className="truncate">
+                          Loaded from Google Drive: <strong className="font-semibold">{driveFileLabel}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDriveFileLabel(null);
+                            setRawImport('');
+                            setCustomTitle('');
+                          }}
+                          className="text-sky-600 dark:text-sky-300 hover:underline shrink-0 font-medium"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                    <textarea
+                      rows={5}
+                      value={rawImport}
+                      onChange={(e) => setRawImport(e.target.value)}
+                      onPaste={handlePasteArea}
+                      placeholder={
+                        importSource === 'keep'
+                          ? 'Paste Google Keep Takeout JSON or checklist text (## Section, [x] checked, [ ] unchecked)...'
+                          : importSource === 'excel'
+                            ? 'Upload an .xlsx / .xls / .csv spreadsheet above, or paste Excel rows directly here...'
+                            : importSource === 'word'
+                              ? 'Upload a Word .docx / .doc file above, or paste formatted Word content directly here...'
+                              : 'Paste directly from Google Docs or drop exported HTML/text here...'
+                      }
+                      className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono-nums text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    />
+                  </div>
                 )}
 
                 {importError && (

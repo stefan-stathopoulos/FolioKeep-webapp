@@ -9,7 +9,10 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { WorkspaceState } from '../types/workspace';
 
-export const SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
+export const SCOPES = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+] as const;
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -376,4 +379,127 @@ export function mergeWorkspaces(local: WorkspaceState, remote: WorkspaceState): 
       .map((cl) => ({ ...cl, updatedAt: cl.updatedAt || cl.createdAt || epoch }))
       .sort((a, b) => a.order - b.order),
   };
+}
+
+export type DriveImportResult =
+  | {
+      kind: 'text';
+      source: 'docs' | 'keep';
+      title: string;
+      text: string;
+    }
+  | {
+      kind: 'file';
+      source: 'word' | 'excel';
+      title: string;
+      file: File;
+    };
+
+const GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
+const GOOGLE_SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+function stripKnownExtension(name: string): string {
+  return (
+    name.replace(/\.(json|html|htm|docx|doc|xlsx|xls|csv|txt|md)$/i, '').trim() ||
+    'Imported Document'
+  );
+}
+
+export async function downloadDriveFileForImport(
+  accessToken: string,
+  fileId: string,
+  mimeType: string,
+  fileName: string
+): Promise<DriveImportResult> {
+  const safeName = fileName?.trim() || 'Google Drive Document';
+  const title = stripKnownExtension(safeName);
+  const nameLower = safeName.toLowerCase();
+
+  // Google Doc -> export as HTML
+  if (mimeType === GOOGLE_DOC_MIME) {
+    const res = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=${encodeURIComponent('text/html')}`,
+      accessToken
+    );
+    const html = await res.text();
+    return { kind: 'text', source: 'docs', title, text: html };
+  }
+
+  // Google Sheet -> export as .xlsx for the Excel parser
+  if (mimeType === GOOGLE_SHEET_MIME) {
+    const res = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/export?mimeType=${encodeURIComponent(XLSX_MIME)}`,
+      accessToken
+    );
+    const blob = await res.blob();
+    const outName = nameLower.endsWith('.xlsx') ? safeName : `${title}.xlsx`;
+    const file = new File([blob], outName, { type: XLSX_MIME });
+    return { kind: 'file', source: 'excel', title, file };
+  }
+
+  // Reject other native Google Workspace types (folders, Slides, Forms, etc.)
+  if (mimeType.startsWith('application/vnd.google-apps.')) {
+    throw new Error(
+      'Unsupported Google Drive item type. Please choose a Google Doc, Google Sheet, Word, Excel, CSV, HTML, JSON, or text file.'
+    );
+  }
+
+  // Regular uploaded Excel / CSV
+  if (
+    nameLower.endsWith('.xlsx') ||
+    nameLower.endsWith('.xls') ||
+    nameLower.endsWith('.csv') ||
+    mimeType === XLSX_MIME ||
+    mimeType === 'application/vnd.ms-excel' ||
+    mimeType === 'text/csv'
+  ) {
+    const res = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+      accessToken
+    );
+    const blob = await res.blob();
+    const file = new File([blob], safeName, { type: blob.type || mimeType || XLSX_MIME });
+    return { kind: 'file', source: 'excel', title, file };
+  }
+
+  // Regular uploaded Word document
+  if (
+    nameLower.endsWith('.docx') ||
+    nameLower.endsWith('.doc') ||
+    mimeType === DOCX_MIME ||
+    mimeType === 'application/msword'
+  ) {
+    const res = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+      accessToken
+    );
+    const blob = await res.blob();
+    const file = new File([blob], safeName, { type: blob.type || mimeType || DOCX_MIME });
+    return { kind: 'file', source: 'word', title, file };
+  }
+
+  // JSON / HTML / Markdown / Plain Text
+  if (
+    nameLower.endsWith('.json') ||
+    nameLower.endsWith('.html') ||
+    nameLower.endsWith('.htm') ||
+    nameLower.endsWith('.txt') ||
+    nameLower.endsWith('.md') ||
+    mimeType.startsWith('text/') ||
+    mimeType === 'application/json'
+  ) {
+    const res = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+      accessToken
+    );
+    const text = await res.text();
+    const source = nameLower.endsWith('.json') || mimeType === 'application/json' ? 'keep' : 'docs';
+    return { kind: 'text', source, title, text };
+  }
+
+  throw new Error(
+    'Unsupported file format. Please choose a Google Doc, Google Sheet, Word (.docx/.doc), Excel (.xlsx/.xls/.csv), HTML, JSON, or text file.'
+  );
 }

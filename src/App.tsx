@@ -414,21 +414,38 @@ export default function App() {
   const handleAddSection = (notebookId: string, title: string, color: SectionColor) => {
     const now = new Date().toISOString();
     commitWorkspace(
-      (prev) => ({
-        ...prev,
-        sections: [
-          ...prev.sections,
-          {
-            id: uid('sec'),
-            notebookId,
-            title,
-            color,
-            order: prev.sections.filter((s) => s.notebookId === notebookId).length,
-            defaultCheckable: true,
-            updatedAt: now,
-          },
-        ],
-      }),
+      (prev) => {
+        const otherSections = prev.sections.filter((s) => s.notebookId !== notebookId);
+        const nbSections = prev.sections
+          .filter((s) => s.notebookId === notebookId)
+          .sort((a, b) => a.order - b.order);
+
+        const insertIdx = Math.min(1, nbSections.length);
+        const newSection: Section = {
+          id: uid('sec'),
+          notebookId,
+          title,
+          color,
+          order: insertIdx,
+          defaultCheckable: true,
+          updatedAt: now,
+        };
+
+        const reordered = [...nbSections];
+        reordered.splice(insertIdx, 0, newSection);
+        const normalizedNbSections = reordered.map((sec, idx) =>
+          sec.id === newSection.id
+            ? { ...sec, order: idx }
+            : sec.order !== idx
+              ? { ...sec, order: idx, updatedAt: now }
+              : sec
+        );
+
+        return {
+          ...prev,
+          sections: [...otherSections, ...normalizedNbSections],
+        };
+      },
       { label: `Add section "${title}"` }
     );
   };
@@ -1086,6 +1103,23 @@ export default function App() {
     }
   };
 
+  const handleRenameCustomList = (listId: string, name: string) => {
+    const now = new Date().toISOString();
+    commitWorkspace(
+      (prev) => {
+        const existing = prev.customLists.find((cl) => cl.id === listId);
+        if (!existing || existing.name === name) return prev;
+        return {
+          ...prev,
+          customLists: prev.customLists.map((cl) =>
+            cl.id === listId ? { ...cl, name, updatedAt: now } : cl
+          ),
+        };
+      },
+      { label: `Rename list to "${name}"` }
+    );
+  };
+
   const handleDeleteCustomList = (listId: string) => {
     commitWorkspace(
       (prev) => ({
@@ -1463,7 +1497,9 @@ export default function App() {
           onRenameFolder={handleRenameFolder}
           onDeleteFolder={handleDeleteFolder}
           onCreateNotebook={handleCreateNotebook}
+          onRenameNotebook={handleRenameNotebook}
           onMoveNotebookToFolder={handleMoveNotebookToFolder}
+          onRenameCustomList={handleRenameCustomList}
           onOpenCustomListModal={() => {
             setEditingCustomList(null);
             setPresetFolderIdsForCustomList([]);

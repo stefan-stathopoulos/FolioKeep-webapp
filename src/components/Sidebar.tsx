@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowDownUp,
   BookOpen,
@@ -33,10 +33,17 @@ interface SidebarProps {
   onRenameFolder: (folderId: string, name: string) => void;
   onDeleteFolder: (folderId: string) => void;
   onCreateNotebook: (title: string, folderId: string | null) => void;
+  onRenameNotebook: (notebookId: string, title: string) => void;
   onMoveNotebookToFolder: (notebookId: string, folderId: string | null) => void;
+  onRenameCustomList: (listId: string, name: string) => void;
   onOpenCustomListModal: () => void;
   onOpenImportExport: (tab?: 'import' | 'export' | 'backup') => void;
 }
+
+type SidebarEditingTarget =
+  | { kind: 'custom-list'; id: string }
+  | { kind: 'folder'; id: string }
+  | { kind: 'notebook'; id: string };
 
 export const Sidebar: React.FC<SidebarProps> = ({
   workspace,
@@ -49,7 +56,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRenameFolder,
   onDeleteFolder,
   onCreateNotebook,
+  onRenameNotebook,
   onMoveNotebookToFolder,
+  onRenameCustomList,
   onOpenCustomListModal,
   onOpenImportExport,
 }) => {
@@ -57,8 +66,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingNotebookIn, setCreatingNotebookIn] = useState<string | null | 'none'>('none');
   const [newNotebookTitle, setNewNotebookTitle] = useState('');
-  const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
-  const [editingFolderName, setEditingFolderName] = useState('');
+  const [editingTarget, setEditingTarget] = useState<SidebarEditingTarget | null>(null);
+  const [editingName, setEditingName] = useState('');
+  const skipBlurCommitRef = useRef(false);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | 'unfiled' | null>(null);
   const [draggingNotebookId, setDraggingNotebookId] = useState<string | null>(null);
 
@@ -87,11 +97,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setCreatingNotebookIn('none');
   };
 
-  const handleCommitRenameFolder = (folderId: string) => {
-    if (editingFolderName.trim()) {
-      onRenameFolder(folderId, editingFolderName.trim());
+  const startEditing = (target: SidebarEditingTarget, currentName: string) => {
+    skipBlurCommitRef.current = false;
+    setEditingTarget(target);
+    setEditingName(currentName);
+  };
+
+  const cancelEditing = () => {
+    skipBlurCommitRef.current = true;
+    setEditingTarget(null);
+    setEditingName('');
+  };
+
+  const commitEditing = () => {
+    if (skipBlurCommitRef.current) {
+      skipBlurCommitRef.current = false;
+      return;
     }
-    setEditingFolderId(null);
+    if (!editingTarget) return;
+    const trimmed = editingName.trim();
+    if (trimmed) {
+      if (editingTarget.kind === 'folder') {
+        onRenameFolder(editingTarget.id, trimmed);
+      } else if (editingTarget.kind === 'notebook') {
+        onRenameNotebook(editingTarget.id, trimmed);
+      } else {
+        onRenameCustomList(editingTarget.id, trimmed);
+      }
+    }
+    setEditingTarget(null);
+    setEditingName('');
+  };
+
+  const handleEditKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitEditing();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelEditing();
+    }
   };
 
   const handleSelect = (view: ActiveView) => {
@@ -148,23 +193,61 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {sortedCustomLists.map((cl) => {
                   const count = resolveListItems(workspace, cl).totalCheckedItems;
                   const isActive = activeView.type === 'lists' && activeView.listId === cl.id;
+                  const isEditing =
+                    editingTarget?.kind === 'custom-list' && editingTarget.id === cl.id;
                   return (
-                    <button
+                    <div
                       key={cl.id}
-                      type="button"
-                      onClick={() => handleSelect({ type: 'lists', listId: cl.id })}
-                      className={`w-full px-2.5 py-1.5 rounded-md flex items-center justify-between text-xs transition-colors ${
+                      className={`group flex items-center justify-between gap-1 px-2 py-1 rounded-md text-xs transition-colors ${
                         isActive
                           ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 font-semibold'
                           : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
-                      <span className="flex items-center gap-2 truncate">
-                        <LayoutList className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                        <span className="truncate">{cl.name}</span>
-                      </span>
-                      <span className="font-mono-nums text-[11px] opacity-80">{count}</span>
-                    </button>
+                      {isEditing ? (
+                        <input
+                          autoFocus
+                          type="text"
+                          value={editingName}
+                          onChange={(e) => setEditingName(e.target.value)}
+                          onBlur={commitEditing}
+                          onKeyDown={handleEditKeyDown}
+                          aria-label="Rename custom list"
+                          className="w-full min-w-0 h-6 px-1.5 text-xs rounded border border-sky-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none"
+                        />
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleSelect({ type: 'lists', listId: cl.id })}
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              startEditing({ kind: 'custom-list', id: cl.id }, cl.name);
+                            }}
+                            title="Double-click to rename"
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left py-0.5"
+                          >
+                            <LayoutList className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                            <span className="truncate">{cl.name}</span>
+                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`Rename ${cl.name}`}
+                              title="Rename list"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                startEditing({ kind: 'custom-list', id: cl.id }, cl.name);
+                              }}
+                              className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-opacity"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <span className="font-mono-nums text-[11px] opacity-80">{count}</span>
+                          </div>
+                        </>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -319,22 +402,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         )}
                       </button>
 
-                      {editingFolderId === folder.id ? (
+                      {editingTarget?.kind === 'folder' && editingTarget.id === folder.id ? (
                         <input
                           autoFocus
-                          value={editingFolderName}
-                          onChange={(e) => setEditingFolderName(e.target.value)}
-                          onBlur={() => handleCommitRenameFolder(folder.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleCommitRenameFolder(folder.id);
-                            if (e.key === 'Escape') setEditingFolderId(null);
-                          }}
+                          type="text"
+                          value={editingName}
+                          onChange={(e) => setEditingName(e.target.value)}
+                          onBlur={commitEditing}
+                          onKeyDown={handleEditKeyDown}
+                          aria-label="Rename folder"
                           className="w-full h-7 px-1.5 text-xs rounded border border-sky-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none"
                         />
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleSelect({ type: 'folder', folderId: folder.id })}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            startEditing({ kind: 'folder', id: folder.id }, folder.name);
+                          }}
+                          title="Double-click to rename"
                           className="flex items-center gap-2 min-w-0 flex-1 text-left text-sm py-0.5"
                         >
                           {folder.isExpanded ? (
@@ -347,7 +434,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-0.5 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                       <button
                         type="button"
                         title="New notebook in folder"
@@ -361,10 +448,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </button>
                       <button
                         type="button"
+                        aria-label={`Rename ${folder.name}`}
                         title="Rename folder"
-                        onClick={() => {
-                          setEditingFolderId(folder.id);
-                          setEditingFolderName(folder.name);
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startEditing({ kind: 'folder', id: folder.id }, folder.name);
                         }}
                         className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                       >
@@ -386,12 +474,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       {folderNotebooks.map((nb) => {
                         const isNbActive =
                           activeView.type === 'notebook' && activeView.notebookId === nb.id;
+                        const isEditingNb =
+                          editingTarget?.kind === 'notebook' && editingTarget.id === nb.id;
                         return (
-                          <button
+                          <div
                             key={nb.id}
-                            type="button"
-                            draggable
+                            draggable={!isEditingNb}
                             onDragStart={(e) => {
+                              if (isEditingNb) return;
                               e.dataTransfer.setData('text/notebook-id', nb.id);
                               setDraggingNotebookId(nb.id);
                             }}
@@ -399,18 +489,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               setDraggingNotebookId(null);
                               setDragOverFolderId(null);
                             }}
-                            onClick={() => handleSelect({ type: 'notebook', notebookId: nb.id })}
-                            className={`w-full px-2.5 py-1.5 rounded-md flex items-center justify-between text-xs transition-colors cursor-pointer ${
+                            className={`group px-2 py-1 rounded-md flex items-center justify-between gap-1 text-xs transition-colors ${
                               isNbActive
                                 ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-900 dark:text-sky-100 font-semibold'
                                 : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'
                             }`}
                           >
-                            <span className="flex items-center gap-2 truncate">
-                              <BookOpen className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
-                              <span className="truncate">{nb.title}</span>
-                            </span>
-                          </button>
+                            {isEditingNb ? (
+                              <input
+                                autoFocus
+                                type="text"
+                                value={editingName}
+                                onChange={(e) => setEditingName(e.target.value)}
+                                onBlur={commitEditing}
+                                onKeyDown={handleEditKeyDown}
+                                aria-label="Rename notebook"
+                                className="w-full min-w-0 h-6 px-1.5 text-xs rounded border border-sky-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none"
+                              />
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelect({ type: 'notebook', notebookId: nb.id })}
+                                  onDoubleClick={(e) => {
+                                    e.stopPropagation();
+                                    startEditing({ kind: 'notebook', id: nb.id }, nb.title);
+                                  }}
+                                  title="Double-click to rename"
+                                  className="flex items-center gap-2 min-w-0 flex-1 text-left py-0.5 cursor-pointer"
+                                >
+                                  <BookOpen className="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                                  <span className="truncate">{nb.title}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Rename ${nb.title}`}
+                                  title="Rename notebook"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    startEditing({ kind: 'notebook', id: nb.id }, nb.title);
+                                  }}
+                                  className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 p-0.5 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-opacity shrink-0"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         );
                       })}
 
@@ -502,12 +627,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="space-y-0.5">
             {unfiledNotebooks.map((nb) => {
               const isActive = activeView.type === 'notebook' && activeView.notebookId === nb.id;
+              const isEditingNb =
+                editingTarget?.kind === 'notebook' && editingTarget.id === nb.id;
               return (
-                <button
+                <div
                   key={nb.id}
-                  type="button"
-                  draggable
+                  draggable={!isEditingNb}
                   onDragStart={(e) => {
+                    if (isEditingNb) return;
                     e.dataTransfer.setData('text/notebook-id', nb.id);
                     setDraggingNotebookId(nb.id);
                   }}
@@ -515,18 +642,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     setDraggingNotebookId(null);
                     setDragOverFolderId(null);
                   }}
-                  onClick={() => handleSelect({ type: 'notebook', notebookId: nb.id })}
-                  className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between text-sm transition-colors cursor-pointer ${
+                  className={`group px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-1 text-sm transition-colors ${
                     isActive
                       ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-900 dark:text-sky-100 font-semibold'
                       : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 truncate">
-                    <BookOpen className="w-4 h-4 shrink-0 text-slate-400 dark:text-slate-500" />
-                    <span className="truncate">{nb.title}</span>
-                  </span>
-                </button>
+                  {isEditingNb ? (
+                    <input
+                      autoFocus
+                      type="text"
+                      value={editingName}
+                      onChange={(e) => setEditingName(e.target.value)}
+                      onBlur={commitEditing}
+                      onKeyDown={handleEditKeyDown}
+                      aria-label="Rename notebook"
+                      className="w-full min-w-0 h-7 px-1.5 text-xs rounded border border-sky-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none"
+                    />
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleSelect({ type: 'notebook', notebookId: nb.id })}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          startEditing({ kind: 'notebook', id: nb.id }, nb.title);
+                        }}
+                        title="Double-click to rename"
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left py-0.5 cursor-pointer"
+                      >
+                        <BookOpen className="w-4 h-4 shrink-0 text-slate-400 dark:text-slate-500" />
+                        <span className="truncate">{nb.title}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Rename ${nb.title}`}
+                        title="Rename notebook"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startEditing({ kind: 'notebook', id: nb.id }, nb.title);
+                        }}
+                        className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-opacity shrink-0"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    </>
+                  )}
+                </div>
               );
             })}
 
